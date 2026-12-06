@@ -54,7 +54,7 @@ if [ "$N_VARS" -lt 1 ]; then
   exit 1
 fi
 
-# 4) config with one module and N_VARS plain variables
+# 4) config with one module and N_VARS plaain variables
 V_STRING=$(printf 'V%.0s' $(seq 1 "$N_VARS"))
 {
   echo "M0 $MERGED_PLA 0"

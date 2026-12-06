@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-set -e
 
-OUTPUT_FILE=test_outputs/test_stats.txt
 SEEDS_FILE=test_outputs/seeds.txt
-NUM_SEEDS=10
+NUM_SEEDS=100
 
 CONFIGS=(
-  "1 3 3 3"
+  "2 3 3 2 1"
+  "4 5 3 1 1"
   # "11 20 3 2"
   # "21 30 3 1"
 )
@@ -39,10 +38,11 @@ echo "Generated ${#SEEDS[@]} seeds (saved to $SEEDS_FILE)"
 
 # The same seeds are used for every config, so the configs stay comparable.
 for config in "${CONFIGS[@]}"; do
-  read -r MIN_VAL MAX_VAL NUM_STATES DEPTH <<< "$config"
+  read -r MIN_VAL MAX_VAL NUM_STATES DEPTH KEEP_PROB <<< "$config"
 
   GLOBAL_ID=0
-  > "$OUTPUT_FILE"
+  STATS_FILE="test_outputs/test_stats_${MIN_VAL}-${MAX_VAL}_d${DEPTH}_s${NUM_STATES}_k${KEEP_PROB}.txt"
+  : > "$STATS_FILE"
 
   echo "Cleaning old test data..."
   rm -f test_outputs/script_output_ISMVL_*.txt
@@ -54,24 +54,33 @@ for config in "${CONFIGS[@]}"; do
     PLA="../load_files/ISMVL_test/ISMVL_test_$GLOBAL_ID"
 
     # 1. Header line
-    echo "=== Running experiment number $GLOBAL_ID (Config $MIN_VAL-$MAX_VAL) ===" | tee -a "$OUTPUT_FILE"
+    echo "=== Running experiment number $GLOBAL_ID (Config $MIN_VAL-$MAX_VAL) ===" | tee -a "$STATS_FILE"
 
     # 2. Generator Info line
-    echo "Running tree generator: $DEPTH $MIN_VAL $MAX_VAL $MIN_VAL $MAX_VAL $NUM_STATES $RANDOM_SEED $PLA" | tee -a "$OUTPUT_FILE"
+    echo "Running tree generator: $DEPTH $MIN_VAL $MAX_VAL $MIN_VAL $MAX_VAL $NUM_STATES $RANDOM_SEED $KEEP_PROB $PLA" | tee -a "$STATS_FILE"
 
     # 3. Execute generator and capture its output (Modules, Variables, etc.)
-    ./mv_tree_generator "$DEPTH" "$MIN_VAL" "$MAX_VAL" "$MIN_VAL" "$MAX_VAL" "$NUM_STATES" "$RANDOM_SEED" "$PLA" | tee -a "$OUTPUT_FILE"
+    if ! ./mv_tree_generator "$DEPTH" "$MIN_VAL" "$MAX_VAL" "$MIN_VAL" "$MAX_VAL" "$NUM_STATES" "$RANDOM_SEED" "$KEEP_PROB" "$PLA" | tee -a "$STATS_FILE"; then
+      echo "[ERROR] Generator failed for ID=$GLOBAL_ID seed=$RANDOM_SEED" | tee -a "$STATS_FILE"
+      echo "" | tee -a "$STATS_FILE"
+      GLOBAL_ID=$((GLOBAL_ID + 1))
+      continue
+    fi
 
-    # 4. Run the experiment
-    ./run_experiment.sh "$PLA" "$GLOBAL_ID"
+    # 4. Run the experiment without aborting the loop on error
+    if ! ./run_experiment.sh "$PLA" "$GLOBAL_ID"; then
+      echo "[ERROR] Experiment failed for ID=$GLOBAL_ID seed=$RANDOM_SEED" | tee -a "$STATS_FILE"
+    fi
 
-    echo "" | tee -a "$OUTPUT_FILE"
+    echo "" | tee -a "$STATS_FILE"
     GLOBAL_ID=$((GLOBAL_ID + 1))
   done
 
   # Generate Excel + CSV
   EXCEL_NAME="Report_${MIN_VAL}-${MAX_VAL}_Depth${DEPTH}_States${NUM_STATES}_MV_SI.xlsx"
-  python3 time_parser.py "test_outputs" "$OUTPUT_FILE" "$EXCEL_NAME"
+  if ! python3 time_parser.py "test_outputs" "$STATS_FILE" "$EXCEL_NAME"; then
+    echo "[ERROR] time_parser.py failed for $STATS_FILE" | tee -a "$STATS_FILE"
+  fi
 done
 
 echo "All batches completed."
